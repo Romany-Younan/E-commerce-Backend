@@ -24,12 +24,14 @@ const storage = multer.diskStorage({
     }
 });
 
-const MB = 1024 * 1024
+const MB = 1024 * 1024;
+const MAX_FILE_SIZE_MB = 5;
 
 const upload = multer({
     storage,
     fileFilter,
-    limits: { fileSize: 2 * MB }
-})
+    limits: { fileSize: MAX_FILE_SIZE_MB * MB }
+});
 
 module.exports = upload;
+module.exports.MAX_FILE_SIZE_MB = MAX_FILE_SIZE_MB;

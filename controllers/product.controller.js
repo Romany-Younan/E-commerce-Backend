@@ -17,7 +17,14 @@ const getVisibilityFilter = (req) => {
 const applySeasonFilter = (filter, season) => {
     if (!season) return filter;
 
-    const seasonMatch = { $or: [{ season }, { season: 'All Year' }] };
+    const seasonMatch = {
+        $or: [
+            { season },
+            { season: 'All Year' },
+            { season: { $exists: false } },
+            { season: null }
+        ]
+    };
     return Object.keys(filter).length === 0
         ? seasonMatch
         : { $and: [filter, seasonMatch] };
@@ -80,14 +87,37 @@ exports.getProduct = catchAsync(async (req, res, next) => {
     });
 });
 
+exports.getAdminProducts = catchAsync(async (req, res, next) => {
+    const products = await Product.find()
+        .populate('categoryId')
+        .populate('subCategoryId')
+        .sort('-createdAt');
+
+    res.status(200).json({
+        status: 'success',
+        results: products.length,
+        data: { products }
+    });
+});
+
+const parseProductBody = (body, imagePath) => ({
+    name: body.name,
+    desc: body.desc,
+    price: Number(body.price),
+    stock: Number(body.stock) || 0,
+    categoryId: body.categoryId,
+    subCategoryId: body.subCategoryId || undefined,
+    isActive: body.isActive === true || body.isActive === 'true',
+    season: body.season || 'All Year',
+    image: imagePath
+});
+
 exports.createProduct = catchAsync(async (req, res, next) => {
     if (!req.file) {
         return next(new AppError('Please upload an image for the product.', 400));
     }
 
-    req.body.image = req.file.path; 
-
-    const newProduct = await Product.create(req.body);
+    const newProduct = await Product.create(parseProductBody(req.body, req.file.path));
     logger.info(`Admin created product: ${newProduct.name}`);
     
     res.status(201).json({
@@ -97,18 +127,17 @@ exports.createProduct = catchAsync(async (req, res, next) => {
 });
 
 exports.updateProduct = catchAsync(async (req, res, next) => {
-    if (req.file) {
-        req.body.image = req.file.path;
-    }
-
     const product = await Product.findById(req.params.id);
     if (!product) return next(new AppError('No product found with that ID', 404));
 
-    if (req.body.price && Number(req.body.price) !== product.price) {
+    const updates = parseProductBody(req.body, product.image);
+    if (req.file) updates.image = req.file.path;
+
+    if (updates.price !== product.price) {
         await CartItem.updateMany({ productId: product._id }, { isPriceChanged: true });
     }
 
-    const updatedProduct = await Product.findByIdAndUpdate(req.params.id, req.body, {
+    const updatedProduct = await Product.findByIdAndUpdate(req.params.id, updates, {
         new: true,
         runValidators: true
     });
